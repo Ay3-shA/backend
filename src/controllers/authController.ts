@@ -1,13 +1,16 @@
 import { Request, Response } from 'express';
 import crypto from 'crypto';
-import jwt from 'jsonwebtoken';
+import jwt, { SignOptions } from 'jsonwebtoken';
 import User from '../models/User';
 import { sendEmail } from '../utils/email';
 
 const signToken = (id: string) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET!, {
-    expiresIn: process.env.JWT_EXPIRE
-  });
+  const secret = process.env.JWT_SECRET || 'fallback-secret-key';
+  // Use 7 days in seconds: 7 * 24 * 60 * 60 = 604800
+  const options: SignOptions = {
+    expiresIn: 604800 // 7 days in seconds
+  };
+  return jwt.sign({ id }, secret, options);
 };
 
 export const signup = async (req: Request, res: Response) => {
@@ -90,14 +93,24 @@ export const login = async (req: Request, res: Response) => {
 
 export const forgotPassword = async (req: Request, res: Response) => {
   try {
-    const user = await User.findOne({ email: req.body.email });
-    if (!user) {
-      return res.status(404).json({
+    const { email } = req.body;
+
+    if (!email) {
+      return res.status(400).json({
         success: false,
-        message: 'No user found with this email'
+        message: 'Email address is required'
       });
     }
 
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'No user found with this email address'
+      });
+    }
+
+    // Generate reset token
     const resetToken = crypto.randomBytes(20).toString('hex');
     user.resetPasswordToken = crypto
       .createHash('sha256')
@@ -107,35 +120,60 @@ export const forgotPassword = async (req: Request, res: Response) => {
 
     await user.save();
 
+    // Create reset URL
     const resetUrl = `${req.protocol}://${req.get('host')}/api/auth/resetpassword/${resetToken}`;
 
-    const message = `You are receiving this email because you requested a password reset. Please make a PUT request to: \n\n ${resetUrl}`;
+    // Create beautiful email message
+    const message = `
+Hello ${user.name},
+
+You requested a password reset for your Property App account.
+
+To reset your password, please click the link below or copy and paste it into your browser:
+
+${resetUrl}
+
+This link will expire in 10 minutes for security reasons.
+
+If you didn't request this password reset, please ignore this email.
+
+Best regards,
+Property App Team
+    `.trim();
 
     try {
+      console.log(`📧 Sending password reset email to: ${user.email}`);
+      
       await sendEmail({
         email: user.email,
-        subject: 'Password reset token',
+        subject: '🔐 Password Reset Request - Property App',
         message
       });
 
+      console.log(`✅ Password reset email sent successfully to: ${user.email}`);
+
       res.json({
         success: true,
-        message: 'Email sent successfully'
+        message: 'Password reset email sent successfully. Please check your inbox.'
       });
-    } catch (error) {
+    } catch (error: any) {
+      console.error('❌ Failed to send password reset email:', error.message);
+      
+      // Clean up the reset token if email fails
       user.resetPasswordToken = undefined;
       user.resetPasswordExpire = undefined;
       await user.save();
 
       return res.status(500).json({
         success: false,
-        message: 'Email could not be sent'
+        message: 'Failed to send password reset email. Please try again later or contact support.'
       });
     }
   } catch (error: any) {
-    res.status(400).json({
+    console.error('❌ Forgot password error:', error.message);
+    res.status(500).json({
       success: false,
-      message: error.message
+      message: 'An error occurred while processing your request. Please try again.'
     });
   }
 };

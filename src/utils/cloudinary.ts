@@ -1,6 +1,10 @@
+import dotenv from 'dotenv';
 import { v2 as cloudinary } from 'cloudinary';
 import { CloudinaryStorage } from 'multer-storage-cloudinary';
 import multer from 'multer';
+
+// Load env variables first
+dotenv.config();
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -10,14 +14,17 @@ cloudinary.config({
 
 const storage = new CloudinaryStorage({
   cloudinary: cloudinary,
-  params: async (req, file) => {
-    return {
-      folder: 'property-app',
-      format: 'jpg',
-      public_id: `${Date.now()}-${file.originalname}`
-    };
-  },
+  params: {
+    folder: 'property-app',
+    allowed_formats: ['jpg', 'jpeg', 'png', 'gif', 'webp'],
+  } as any,
 });
 
-export const upload = multer({ storage: storage });
+export const upload = multer({
+  storage: storage,
+  limits: {
+    fileSize: 5 * 1024 * 1024 // 5MB limit
+  }
+});
+
 export default cloudinary;

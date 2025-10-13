@@ -21,8 +21,16 @@ export const protect = async (req: AuthRequest, res: Response, next: NextFunctio
   }
 
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET!) as any;
-    req.user = await User.findById(decoded.id);
+    const secret = process.env.JWT_SECRET || 'fallback-secret-key';
+    const decoded = jwt.verify(token, secret) as any;
+    const user = await User.findById(decoded.id);
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        message: 'User not found'
+      });
+    }
+    req.user = user;
     next();
   } catch (error) {
     return res.status(401).json({

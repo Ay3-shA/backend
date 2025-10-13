@@ -85,10 +85,25 @@ export const updateProperty = async (req: AuthRequest, res: Response) => {
       });
     }
 
+    // Handle image updates
+    let images = property.images || [];
+    
+    // Keep existing images if specified
+    if (req.body.existingImages) {
+      const existingImages = Array.isArray(req.body.existingImages) 
+        ? req.body.existingImages 
+        : [req.body.existingImages];
+      images = existingImages;
+    }
+    
+    // Add new images
     if (req.files && Array.isArray(req.files)) {
       const files = req.files as Express.Multer.File[];
-      req.body.images = files.map(file => file.path);
+      const newImages = files.map(file => file.path);
+      images = [...images, ...newImages];
     }
+    
+    req.body.images = images;
 
     property = await Property.findByIdAndUpdate(req.params.id, req.body, {
       new: true,
